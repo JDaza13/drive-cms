@@ -7,8 +7,14 @@ export type FeedItemKind = "post" | "image";
 export type FeedItem = {
   id: string;
   kind: FeedItemKind;
-  /** File name in Drive, without the extension for images. */
+  /** File name in Drive, without the date prefix (and extension for images). */
   title: string;
+  /**
+   * "YYYY-MM-DD" from the start of the file name ("2026-10-09 Title"): the
+   * item's date, used for ordering and shown on the card. Without a prefix
+   * the feed uses createdTime instead.
+   */
+  date?: string;
   /** ISO 8601 timestamps from Drive. */
   createdTime: string;
   modifiedTime: string;

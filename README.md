@@ -42,6 +42,11 @@ Browser ──GET /api/feed──▶ CDN cache (5 min) ──▶ core/handler.ts
   served from the CDN and Drive is called at most every few minutes.
 - Each item uses the file name as its title and the Drive **Description** field
   (Details panel) as an optional subtitle.
+- **Dates:** start a file name with `YYYY-MM-DD ` to give the item its date,
+  e.g. `2026-10-09 Cuatro días de rodaje`. The feed is ordered by that date
+  (newest first), shows it on the card and leaves it out of the title. Files
+  without the prefix use the date they were added to Drive. Drive's own
+  sort-by-name then shows the folder in the same order.
 - Until Drive is configured, the API serves sample posts (`source: "demo"`) and
   the page says so.
 
@@ -111,8 +116,8 @@ To try it locally: put the variables in `.dev.vars`, then
 
 ## Limits worth knowing
 
-- Only files directly in the folder are read (no subfolders), newest first by
-  creation date.
+- Only files directly in the folder are read (no subfolders, up to 1000
+  files). `FEED_LIMIT` keeps the newest items by date after sorting.
 - Google shrinks pictures pasted inside a Doc to about 570 px wide and converts
   them to PNG. For full-quality photos, upload them to the folder as image
   files; each becomes its own card. The first request for a Doc picture takes

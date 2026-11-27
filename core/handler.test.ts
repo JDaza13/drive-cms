@@ -36,7 +36,13 @@ const get = (path: string, env: Record<string, string>) =>
   handleApi(new Request(`https://site.test${path}`), env);
 
 /** Fake Google: token endpoint plus the Drive calls the handler makes. */
-type FakeFile = { name: string; mimeType: string; parents: string[]; markdown?: string };
+type FakeFile = {
+  name: string;
+  mimeType: string;
+  parents: string[];
+  markdown?: string;
+  createdTime?: string;
+};
 
 function stubGoogle(files: Record<string, FakeFile>) {
   const calls: string[] = [];
@@ -62,7 +68,7 @@ function stubGoogle(files: Record<string, FakeFile>) {
           id,
           name: f.name,
           mimeType: f.mimeType,
-          createdTime: "2026-11-01T00:00:00.000Z",
+          createdTime: f.createdTime ?? "2026-11-01T00:00:00.000Z",
           modifiedTime: MODIFIED,
         }));
         return Response.json({ files: list });
@@ -213,6 +219,51 @@ describe("pictures inside Docs", () => {
   ])("refuses %s", async (_label, query, status) => {
     stubGoogle(files);
     expect((await get(`/api/doc-image?${query}`, driveEnv())).status).toBe(status);
+  });
+});
+
+describe("dates at the start of file names", () => {
+  const doc = (name: string, createdTime: string): FakeFile => ({
+    name,
+    mimeType: "application/vnd.google-apps.document",
+    parents: [FOLDER],
+    createdTime,
+  });
+  // All uploaded within a second, in the wrong order.
+  const files: Record<string, FakeFile> = {
+    may_1234567890: doc("2026-05-10 Convocatoria abierta - Festival", "2026-11-27T20:15:10.000Z"),
+    oct_1234567890: doc("2026-10-09 Cuatro días de rodaje", "2026-11-27T20:15:09.000Z"),
+    jul_1234567890: doc("2026-07-28 — Hamburguesas", "2026-11-27T20:15:09.500Z"),
+    // No prefix: placed by when it was added (after all the dated ones here).
+    plain_12345678: doc("Horario", "2026-06-01T08:00:00.000Z"),
+    img_1234567890: {
+      name: "2026-08-01 Foto del taller.jpg",
+      mimeType: "image/jpeg",
+      parents: [FOLDER],
+      createdTime: "2026-11-27T20:15:11.000Z",
+    },
+  };
+
+  it("orders by the date, shows it, and strips it from the title", async () => {
+    stubGoogle(files);
+    const body = (await (await get("/api/feed", driveEnv())).json()) as FeedResponse;
+    expect(body.items.map((i) => [i.title, i.date ?? null])).toEqual([
+      ["Cuatro días de rodaje", "2026-10-09"],
+      ["Foto del taller", "2026-08-01"],
+      ["Hamburguesas", "2026-07-28"],
+      ["Horario", null],
+      ["Convocatoria abierta - Festival", "2026-05-10"],
+    ]);
+  });
+
+  it("applies FEED_LIMIT after sorting by date", async () => {
+    const calls = stubGoogle(files);
+    const body = (await (await get("/api/feed", { ...driveEnv(), FEED_LIMIT: "2" })).json()) as FeedResponse;
+    expect(body.items.map((i) => i.title)).toEqual(["Cuatro días de rodaje", "Foto del taller"]);
+    // Only the Doc that made the cut is exported.
+    expect(calls.filter((c) => c.includes("/export")).map((c) => c.split("/")[4])).toEqual([
+      "oct_1234567890",
+    ]);
   });
 });
 

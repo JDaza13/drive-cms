@@ -44,7 +44,20 @@ function useFeed() {
 
 function FeedDate({ item }: { item: FeedItem }) {
   const { language, t } = useI18n();
-  const format = new Intl.DateTimeFormat(languages[language].htmlLang, { dateStyle: "long" });
+  const htmlLang = languages[language].htmlLang;
+
+  if (item.date) {
+    // A calendar date from the file name, not a moment: format it in UTC so
+    // no time zone shifts it a day.
+    const format = new Intl.DateTimeFormat(htmlLang, { dateStyle: "long", timeZone: "UTC" });
+    return (
+      <p className="text-[13px] text-muted">
+        <time dateTime={item.date}>{format.format(new Date(`${item.date}T00:00:00Z`))}</time>
+      </p>
+    );
+  }
+
+  const format = new Intl.DateTimeFormat(htmlLang, { dateStyle: "long" });
   const created = new Date(item.createdTime);
   const modified = new Date(item.modifiedTime);
   // Only mention edits made at least a day after publishing.

@@ -2,6 +2,7 @@
 // and stream an image. Plain fetch, so it runs on any host.
 
 import { linkInlineImages, versionOf } from "./doc-images.js";
+import { newestFirst, parseDatedName } from "./dated-name.js";
 import type { FeedItem } from "./types.js";
 
 const API = "https://www.googleapis.com/drive/v3";
@@ -39,20 +40,25 @@ async function driveFetch(token: string, path: string, params: Record<string, st
 export const isImageType = (mimeType: string) => IMAGE_TYPES.includes(mimeType);
 export const isDoc = (mimeType: string) => mimeType === GOOGLE_DOC;
 
-/** Newest Docs and images directly inside the folder (no subfolders). */
+/**
+ * The `limit` newest Docs and images directly inside the folder (no
+ * subfolders). "Newest" uses the date at the start of the file name when
+ * there is one (see dated-name.ts), so every file is listed first, then
+ * sorted, then cut: listing is cheap, only the kept Docs get exported.
+ */
 export async function listFolder(token: string, folderId: string, limit: number) {
   const mimeFilter = [GOOGLE_DOC, ...IMAGE_TYPES].map((t) => `mimeType='${t}'`).join(" or ");
   const response = await driveFetch(token, "/files", {
     q: `'${folderId}' in parents and trashed=false and (${mimeFilter})`,
     orderBy: "createdTime desc",
-    pageSize: String(limit),
+    pageSize: "1000",
     fields: "files(id,name,mimeType,createdTime,modifiedTime,description)",
     // Also works when the folder lives in a shared drive.
     supportsAllDrives: "true",
     includeItemsFromAllDrives: "true",
   });
   const { files } = (await response.json()) as { files: DriveFile[] };
-  return files;
+  return newestFirst(files).slice(0, limit);
 }
 
 export async function exportMarkdown(token: string, fileId: string) {
@@ -83,8 +89,13 @@ const stripExtension = (name: string) => name.replace(/\.[a-z0-9]{2,5}$/i, "");
 export async function toFeedItems(token: string, files: DriveFile[]): Promise<FeedItem[]> {
   return Promise.all(
     files.map(async (file): Promise<FeedItem> => {
+      const { title, date } = parseDatedName(
+        file.mimeType === GOOGLE_DOC ? file.name : stripExtension(file.name),
+      );
       const base = {
         id: file.id,
+        title,
+        ...(date ? { date } : {}),
         createdTime: file.createdTime,
         modifiedTime: file.modifiedTime,
         ...(file.description ? { description: file.description } : {}),
@@ -93,7 +104,6 @@ export async function toFeedItems(token: string, files: DriveFile[]): Promise<Fe
         return {
           ...base,
           kind: "post",
-          title: file.name,
           markdown: linkInlineImages(
             await exportMarkdown(token, file.id),
             file.id,
@@ -104,7 +114,6 @@ export async function toFeedItems(token: string, files: DriveFile[]): Promise<Fe
       return {
         ...base,
         kind: "image",
-        title: stripExtension(file.name),
         imageUrl: `/api/file?id=${encodeURIComponent(file.id)}`,
       };
     }),
